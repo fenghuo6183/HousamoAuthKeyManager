@@ -53,21 +53,20 @@
 
 ```
 .
-├── win/                      Windows 桌面端（Python + tkinter）
-│   ├── main.py               入口（--selftest 无窗自检）
+├── win/                      Windows 桌面端（Python + PySide6/Qt）
+│   ├── qt_main.py            入口（--selftest 无窗自检）
+│   ├── qtui/                 Qt 界面层：窗口、页面、控件、控制器、托盘、热键
 │   ├── app/
 │   │   ├── adb.py            adb 封装：设备发现、模拟器端口扫描
 │   │   ├── game.py           AuthKey 路径、提取、写入、备份
 │   │   ├── vault.py          账号库（DPAPI 加密落盘）
 │   │   ├── dpapi.py          Windows DPAPI 加解密封装
 │   │   ├── theme.py          配色 / 字体 / 版本号
-│   │   ├── bgfx.py           背景图：缩放、模糊、透明度、圆角卡片渲染
-│   │   ├── widgets.py        圆角卡片、胶囊按钮、滑块、标签等控件
 │   │   ├── config.py         用户设置（背景图、模糊、透明度、保存文件夹）
 │   │   ├── updater.py        版本比较、下载校验、副本进程替换更新
-│   │   └── ui.py             主界面
+│   │   └── diag.py           诊断包
 │   ├── assets/platform-tools/  内置 adb（由 tools/fetch_toolchain.py 生成）
-│   └── build.bat             一键打包 exe
+│   └── AuthKeyManager.spec   PyInstaller 正式包配置
 ├── android/                  Android 端（Java，无 Gradle 手工构建）
 │   ├── AndroidManifest.xml
 │   ├── src/com/housamo/authkey/MainActivity.java
@@ -157,9 +156,9 @@
 ```bat
 python tools/fetch_toolchain.py       :: 下载 JDK / cmdline-tools / platform-tools，并复制 adb 到 win/assets
 cd win
-python main.py                        :: 源码运行
-python main.py --selftest             :: 无窗口自检
-pip install pillow pyinstaller && build.bat  :: 打包 exe -> dist\AuthKeyManager\
+python qt_main.py                     :: 源码运行
+python qt_main.py --selftest          :: 无窗口自检
+pip install pillow pyinstaller && python -m PyInstaller --noconfirm --clean AuthKeyManager.spec  :: 打包 -> win\dist\AuthKeyManager\
 ```
 
 **Android 端**（不需要 Gradle）
@@ -191,7 +190,7 @@ python android/build_apk.py        # -> dist/HousamoAuthKeyManager-<版本>.apk�
    ```powershell
    cd win
    python -m unittest discover -s tests -p "test_*.py"   # 全绿再往下走
-   .\build.bat                                           # -> win\dist\AuthKeyManager\AuthKeyManager.exe
+   python -m PyInstaller --noconfirm --clean AuthKeyManager.spec   # -> win\dist\AuthKeyManager\AuthKeyManager.exe
    cd ..
    python tools/make_win_zip.py                          # -> dist/AuthKeyManager-win64.zip
    python android/build_apk.py                           # -> dist/HousamoAuthKeyManager-<版本>.apk
@@ -225,7 +224,7 @@ Windows 端用 DPAPI 加密，绑定当前 Windows 账号；Android 端存在应
 
 ## 更新日志
 
-- **v1.1（两端同号）** — **电脑版界面重写并补上安卓已有的功能**：① 换成 Qt 绘制，卡片、左栏和设置子导航都能按「卡片透明度」真正透出壁纸（文字始终不透明），壁纸模糊和透明度实时预览；② 连接设置按 MAA 重排：连接配置下拉（自动检测 / MuMu / 雷电 / 夜神 / 蓝叠 / 自定义）选完自动填地址，下面是可编辑的连接地址、ADB 路径和扫描端口；③ 账号库补齐备份分段、重命名 / 备注、二维码、还原到游戏、打包 zip、文件夹批量导入、剪贴板导入和局域网传输；④ 新增启动核对（游戏里在用的 key 不在库中时提示存一份）、自动导出明文 AuthKey.txt、自动备份和保留策略、应用锁、防截屏、设置里一键下载安装更新；⑤ Windows 程序换上角色图标和任务栏托盘图标。安卓版同步到 1.1（versionCode 32），并修了「设置 → 外观」切深色 / 浅色后跳回首页的问题（界面重建会停在当前页，换壁纸、清背景图同理）。
+- **v1.1（两端同号）** — **电脑版界面重写并补上安卓已有的功能**：① 换成 Qt 绘制，卡片、左栏和设置子导航都能按「卡片透明度」真正透出壁纸（文字始终不透明），壁纸模糊和透明度实时预览；② 连接设置按 MAA 重排：连接配置下拉（自动检测 / MuMu / 雷电 / 夜神 / 蓝叠 / 自定义）选完自动填地址，下面是可编辑的连接地址、ADB 路径和扫描端口；③ 账号库补齐备份分段、重命名 / 备注、二维码、还原到游戏、打包 zip、文件夹批量导入、剪贴板导入和局域网传输；④ 新增启动核对（游戏里在用的 key 不在库中时提示存一份）、自动导出明文 AuthKey.txt、自动备份和保留策略、应用锁、防截屏、设置里一键下载安装更新；⑤ Windows 程序换上角色图标和任务栏托盘图标。⑥ 电脑版不再保留旧的 Tk 界面，入口只剩 `qt_main.py`；桌面端补齐安卓已有但电脑版没有的功能：托盘气泡与 Webhook 通知、全局热键 Ctrl+Alt+A、开机自启、最小化到托盘、低配模式、更新源（自动 / GitHub / 镜像）与自动下载、生成诊断包、导入记录与撤销、上次备份时间、账号库搜索、拖拽 `.hak` 导入。⑦ 首次启动的免责声明（要滚到底 + 等满 10 秒才能同意）、导入 / 还原前先把游戏里正在用的 key 存成备份（存不下来就不许导入）、前 3 次导出提醒存好 key。⑧ 任务页、账号库、连接设置三处都能切游戏；账号库改成左键选中（再点取消）、右键弹出操作菜单，「⋯」菜单不再是系统黑框，而是挂在按钮下、项间带分隔线的应用风菜单。安卓版同步到 1.1（versionCode 32），并修了「设置 → 外观」切深色 / 浅色后跳回首页的问题（界面重建会停在当前页，换壁纸、清背景图同理）。
 - **v1.0.28（安卓）** — **「打包导出全部 key」不再每次问你要存到哪**：点下去直接把账号库所有 key 打成一个 zip，写进**设置里的导出位置**——跟单条导出完全同一个落点，两个游戏各一个子文件夹（`Download/东放Key/东京放课后/`、`Download/东放Key/LiveAHero/`），导出完的提示会告诉你 zip 存在哪个文件夹；写入依次尝试「系统授权的文件夹 → 直接写 Downloads → MediaStore → shell」，四层都失败才提示你去设置里换一个文件夹。电脑版这一版同一条也生效：zip 直接落进 **设置 → 保存位置/<游戏名>/**，不用再手选路径。另外这一版把安卓版本号对齐到 **1.0.28**，以后两端同号发布。
 - **v1.0.28（Windows）** — **界面按 MAA 的思路砍繁就简**：① 任务页压成一张操作卡：顶部切游戏，一行下拉选设备（离线会标出来），一排按钮，下面留一张「最近导入」表——最近 5 次换号的时间、账号名、指纹，翻账号历史不用再开账号库。② 连接设置搬到 **设置 → 连接**，并做成 MAA 那样的连接配置：「自动检测（扫端口） / MuMu / 雷电 / 夜神 / 蓝叠 / 自定义」选一下就把地址填好，再点获取设备；下面才是连接地址、只显示模拟器、启动时自动连接。③ 扫描端口收成一行摘要（「14 个端口 · 16384, 7555, 62001 …」），点「编辑」用自绘弹窗改完整列表，长串不再被横向截掉。④ 页面比窗口高时右侧出现细滚动条，设置页不再看起来被切掉；顺手修了左侧标题和副标题被裁的问题。
 - **v1.0.27（Windows）** — **key 丢了，号就没了——所以第一次提取先让你把这句读完**：从游戏里提取到 key 的前 3 次，会弹一个关不掉的提醒：它是这个账号唯一的登录凭证，丢了、被覆盖了就找不回来。弹窗里的「我知道了，去保存」必须**读满 3 秒**才变可点（按 Esc、点窗口外面都不关），提示里写清了电脑这份存在哪个文件夹、手机上再用 App 提取一次也存一份，建议网盘、邮箱各放一份；换手机、重装、清数据、刷机之前先确认这两份都还在。读完 3 次以后自动不再弹，正常保存。

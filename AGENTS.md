@@ -38,7 +38,7 @@
 ```powershell
 cd win
 python -m unittest discover -s tests -p "test_*.py"   # Windows 端单测，全绿再发版
-python main.py --selftest                             # 旧 Tk 版无窗自检（正式版是 Qt）
+python qt_main.py --selftest                          # 无窗口自检
 ```
 
 ## 目录速览

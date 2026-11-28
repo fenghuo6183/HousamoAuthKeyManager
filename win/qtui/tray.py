@@ -44,6 +44,7 @@ class Tray(QObject):
     def __init__(self, shell, pal=None):
         super().__init__(shell)
         self.shell = shell
+        pal = pal or theme.palette("light")
         self.icon = QSystemTrayIcon(app_icon(pal), self)
         self.icon.setToolTip(theme.APP_NAME)
         self.menu = QMenu()
@@ -51,6 +52,16 @@ class Tray(QObject):
         self.backup_action = self.menu.addAction("立即备份", self._backup)
         self.menu.addSeparator()
         self.menu.addAction("退出", shell.quit_app)
+        self.menu.setStyleSheet(
+            "QMenu { background: %s; border: 1px solid %s; border-radius: 10px;"
+            " padding: 6px; }"
+            "QMenu::item { background: transparent; color: %s;"
+            " padding: 7px 24px 7px 14px; border-radius: 7px; }"
+            "QMenu::item:selected { background: %s; color: %s; }"
+            "QMenu::separator { height: 1px; background: %s; margin: 5px 8px; }"
+            % (pal["card"], pal["border_soft"], pal["text"],
+               pal["accent_soft"], pal["text"], pal["border_soft"])
+        )
         self.icon.setContextMenu(self.menu)
         self.icon.activated.connect(self._on_activated)
         self.ok = False

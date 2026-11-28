@@ -7,8 +7,7 @@ import os
 import time
 from html import escape
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel,
                                QLineEdit, QPlainTextEdit, QSizePolicy, QSlider, QStackedWidget,
@@ -96,6 +95,8 @@ def tasks_page(shell):
     # ---- 连接
     panel, col = card(shell)
     col.addWidget(heading(pal, "连接"))
+    col.addWidget(Field(pal, "游戏", game_switcher(shell, 220),
+                        "任务和账号库都跟着切"))
 
     status = QWidget()
     status_row = QHBoxLayout(status)
@@ -161,6 +162,17 @@ def tasks_page(shell):
     # ---- 快捷操作
     panel, col = card(shell)
     col.addWidget(heading(pal, "快捷操作"))
+    current = QWidget()
+    current_box = QHBoxLayout(current)
+    current_box.setContentsMargins(0, 0, 0, 0)
+    current_box.setSpacing(10)
+    current_name = muted(pal, "还没核对", 10, "text")
+    current_name.setWordWrap(True)
+    current_box.addWidget(current_name, 1)
+    btn_vault = PillButton(pal, "去账号库", "ghost", height=32, min_width=92)
+    btn_vault.clicked.connect(lambda: shell.show_page("vault"))
+    current_box.addWidget(btn_vault)
+    col.addWidget(Field(pal, "当前账号", current, "游戏现在用的是哪条备份"))
     grid = QWidget()
     grid_row = QHBoxLayout(grid)
     grid_row.setContentsMargins(0, 0, 0, 0)
@@ -176,6 +188,18 @@ def tasks_page(shell):
     hint = muted(pal, "备份写进账号库（加密保存）；导出会存成 .hak 文件，导入会把 .hak 写回游戏。", 9.5, "text_faint")
     hint.setWordWrap(True)
     col.addWidget(hint)
+
+    more = QWidget()
+    more_row = QHBoxLayout(more)
+    more_row.setContentsMargins(0, 0, 0, 0)
+    more_row.setSpacing(10)
+    btn_folder = PillButton(pal, "文件夹导入", "ghost", height=34, min_width=104)
+    btn_clip = PillButton(pal, "剪贴板导入", "ghost", height=34, min_width=108)
+    btn_pack = PillButton(pal, "打包导出", "ghost", height=34, min_width=96)
+    for button in (btn_folder, btn_clip, btn_pack):
+        more_row.addWidget(button)
+    more_row.addStretch(1)
+    col.addWidget(more)
     page.add(panel)
 
     # ---- 日志
@@ -265,7 +289,8 @@ def tasks_page(shell):
 
     def on_busy(busy):
         for button in (btn_connect, btn_scan, refresh, btn_open, btn_backup,
-                       btn_import, btn_export):
+                       btn_import, btn_export, btn_vault, btn_folder,
+                       btn_clip, btn_pack):
             button.setEnabled(not busy)
 
     def do_backup():
@@ -330,6 +355,58 @@ def tasks_page(shell):
     btn_export.clicked.connect(do_export)
     btn_import.clicked.connect(do_import)
 
+    def do_folder_import():
+        if not ctrl:
+            return
+        path = QFileDialog.getExistingDirectory(page, "选择要扫描的文件夹")
+        if path:
+            ctrl.import_folder(path)
+
+    def do_clipboard_import():
+        if ctrl:
+            ctrl.import_clipboard()
+
+    def do_pack_export():
+        if not ctrl:
+            return
+        default = "%s_%s.zip" % (shell.settings.get("active_game") or "housamo",
+                                 time.strftime("%Y%m%d"))
+        path, _ = QFileDialog.getSaveFileName(page, "打包导出", default,
+                                              "Zip 压缩包 (*.zip)")
+        if path:
+            ctrl.bulk_export(path, "account")
+
+    btn_folder.clicked.connect(do_folder_import)
+    btn_clip.clicked.connect(do_clipboard_import)
+    btn_pack.clicked.connect(do_pack_export)
+
+    def refresh_current(digest=None):
+        if ctrl is None or getattr(ctrl, "service", None) is None:
+            current_name.setText("还没连上设备")
+            return
+        digest = digest if digest is not None else getattr(ctrl, "current_digest", "")
+        entry = None
+        if digest:
+            for item in ctrl.service.vault.entries:
+                if item.get("sha256") == digest:
+                    entry = item
+                    break
+        if entry is not None:
+            current_name.setText("%s  ·  %s" % (entry.get("name") or "未命名",
+                                                entry.get("fingerprint") or ""))
+        elif digest:
+            current_name.setText("游戏里的 key 不在账号库里，可以在下面存一份")
+        else:
+            current_name.setText("还没核对（连上设备后会自动核对游戏里的 key）")
+
+    if ctrl is not None:
+        ctrl.current_changed.connect(refresh_current)
+        ctrl.game_changed.connect(lambda _game: refresh_current(""))
+        ctrl.vault_changed.connect(lambda _entries=None: refresh_current())
+        refresh_current()
+    else:
+        current_name.setText("预览模式，没有连设备")
+
     if ctrl:
         ctrl.logged.connect(append)
         ctrl.devices_ready.connect(on_devices)
@@ -340,7 +417,8 @@ def tasks_page(shell):
         ctrl.log("提示", "客户端已就绪，等 adb 扫描设备")
     else:
         for button in (btn_connect, btn_scan, refresh, btn_open, btn_backup,
-                       btn_import, btn_export, btn_clear):
+                       btn_import, btn_export, btn_clear, btn_vault, btn_folder,
+                       btn_clip, btn_pack):
             button.setEnabled(False)
         devices.addItems(["MuMu 模拟器  ·  127.0.0.1:16384", "雷电模拟器  ·  127.0.0.1:7555"])
         for tag, text in (
@@ -383,6 +461,52 @@ def _show_qr(parent, pal, name, key_text):
                     "手机版「任务 · 扫码导入」可以直接扫这张图")
 
 
+class _VaultRow(QWidget):
+    """One account row: left click selects it, right click opens the action menu."""
+
+    clicked = Signal()
+    menu_requested = Signal(object)
+
+    def __init__(self, pal):
+        super().__init__()
+        self._pal = pal
+        self._selected = False
+        self.setObjectName("vaultRow")
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setCursor(Qt.PointingHandCursor)
+        self._apply_style()
+
+    def set_selected(self, flag):
+        flag = bool(flag)
+        if flag == self._selected:
+            return
+        self._selected = flag
+        self._apply_style()
+
+    def _apply_style(self):
+        pal = self._pal
+        if self._selected:
+            background, border = pal["accent_soft"], pal["accent"]
+            hover = background
+        else:
+            background, border = "rgba(255,255,255,0.5)", "transparent"
+            hover = "rgba(255,255,255,0.78)"
+        self.setStyleSheet(
+            "QWidget#vaultRow { background: %s; border: 1px solid %s; border-radius: 12px; }"
+            "QWidget#vaultRow:hover { background: %s; }"
+            % (background, border, hover)
+        )
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event):
+        self.menu_requested.emit(event.globalPos())
+        event.accept()
+
+
 def vault_page(shell):
     from .window import Page
 
@@ -391,6 +515,8 @@ def vault_page(shell):
     ctrl = getattr(shell, "controller", None)
 
     panel, col = card(shell)
+    col.addWidget(Field(pal, "游戏", game_switcher(shell, 220),
+                        "切到另一边看它的账号"))
     head = QWidget()
     head_row = QHBoxLayout(head)
     head_row.setContentsMargins(0, 0, 0, 0)
@@ -400,6 +526,9 @@ def vault_page(shell):
     head_row.addWidget(count)
     game_label = muted(pal, "", 9.5, "text_faint")
     head_row.addWidget(game_label)
+    chosen = muted(pal, "", 9, "text_faint")
+    head_row.addWidget(chosen)
+    head_row.addWidget(muted(pal, " 左键选中 · 右键更多", 9, "text_faint"))
     head_row.addStretch(1)
     col.addWidget(head)
 
@@ -440,8 +569,25 @@ def vault_page(shell):
     panel._vault_count = count
 
     state = {"entries": [], "kind": "account"}
+    selected = {"id": None}
+    rows = {}
+
+    def select_row(entry, row):
+        key = entry.get("id")
+        if selected["id"] == key:
+            row.set_selected(False)
+            selected["id"] = None
+            chosen.setText("")
+            return
+        old = rows.get(selected["id"])
+        if old is not None and old is not row:
+            old.set_selected(False)
+        selected["id"] = key
+        row.set_selected(True)
+        chosen.setText("·  已选中：%s" % (entry.get("name") or "未命名账号"))
 
     def clear_rows():
+        rows.clear()
         while rows_box.count():
             item = rows_box.takeAt(0)
             widget = item.widget()
@@ -504,26 +650,34 @@ def vault_page(shell):
         if ctrl is not None:
             ctrl.restore_entry(entry.get("id"))
 
-    def menu_row(entry, button):
-        from PySide6.QtWidgets import QMenu
-        menu = QMenu(button)
-        menu.setFont(base.font(9.5))
-        menu.addAction("还原到游戏", lambda: restore_row(entry))
-        menu.addAction("导出 .hak", lambda: export_row(entry))
-        menu.addAction("重命名", lambda: rename_row(entry))
-        menu.addAction("备注", lambda: note_row(entry))
-        menu.addAction("二维码", lambda: qr_row(entry))
-        menu.addSeparator()
-        menu.addAction("复制指纹", lambda: QApplication.clipboard().setText(entry.get("fingerprint") or ""))
-        menu.addAction("删除", lambda: delete_row(entry))
-        menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+    def menu_row(entry, anchor, at=None):
+        items = [
+            ("还原到游戏", "把这条 key 写回当前账号文件", False,
+             lambda: restore_row(entry)),
+            ("导出 .hak", "存成单个文件，方便发给别人", False,
+             lambda: export_row(entry)),
+            ("重命名", "改这条记录显示的名字", False,
+             lambda: rename_row(entry)),
+            ("备注", "加一句话，方便认号", False,
+             lambda: note_row(entry)),
+        ]
+        if (entry.get("kind") or "account") == "account":
+            items.append(("生成二维码", "手机版「扫码导入」可以直接扫", False,
+                          lambda: qr_row(entry)))
+        items += [
+            ("复制指纹", "核对是不是同一个号时用", False,
+             lambda: QApplication.clipboard().setText(entry.get("fingerprint") or "")),
+            ("删除记录", "只删本机这一条，不动游戏账号", True,
+             lambda: delete_row(entry)),
+        ]
+        dialogs.action_sheet(anchor, pal, entry.get("name") or "这条记录",
+                             "点一下执行，点外面关闭", items, at=at)
 
     def make_row(entry):
-        row = QWidget()
-        row.setObjectName("vaultRow")
-        row.setStyleSheet(
-            "QWidget#vaultRow { background: rgba(255,255,255,0.5); border-radius: 12px; }"
-        )
+        row = _VaultRow(pal)
+        row.clicked.connect(lambda e=entry, r=row: select_row(e, r))
+        row.menu_requested.connect(
+            lambda pos, e=entry, r=row: (select_row(e, r), menu_row(e, r, pos)))
         box = QHBoxLayout(row)
         box.setContentsMargins(14, 9, 10, 9)
         box.setSpacing(10)
@@ -586,7 +740,14 @@ def vault_page(shell):
             empty_state()
             return
         for entry in entries:
-            rows_box.addWidget(make_row(entry))
+            row = make_row(entry)
+            rows[entry.get("id")] = row
+            rows_box.addWidget(row)
+        if selected["id"] in rows:
+            rows[selected["id"]].set_selected(True)
+        else:
+            selected["id"] = None
+            chosen.setText("")
 
     def on_kind(index):
         state["kind"] = "account" if index == 0 else "backup"
@@ -686,6 +847,39 @@ def _slider(pal, value, low=0, high=100, width=260):
     return bar
 
 
+GAME_IDS = ("housamo", "liveahero")
+GAME_NAMES = ("Housamo", "LiveAHero")
+
+
+def game_switcher(shell, width=200):
+    """Segmented control that switches the active game (tasks + vault)."""
+    pal = shell.pal
+    ctrl = getattr(shell, "controller", None)
+    settings = shell.settings
+    current = settings.get("active_game") or "housamo"
+    index = GAME_IDS.index(current) if current in GAME_IDS else 0
+    seg = Segmented(pal, list(GAME_NAMES), index, width=width, height=34)
+
+    def on_game(i):
+        if i < 0 or i >= len(GAME_IDS):
+            return
+        if GAME_IDS[i] == (settings.get("active_game") or ""):
+            return
+        if ctrl is not None:
+            ctrl.switch_game(GAME_IDS[i])
+        else:
+            settings.set("active_game", GAME_IDS[i])
+
+    seg.changed.connect(on_game)
+    if ctrl is not None:
+        def follow(game):
+            game_id = getattr(game, "id", "")
+            if game_id in GAME_IDS:
+                seg.set_index(GAME_IDS.index(game_id))
+        ctrl.game_changed.connect(follow)
+    return seg
+
+
 def _connect_section(shell, page):
     pal = shell.pal
     ctrl = getattr(shell, "controller", None)
@@ -705,6 +899,10 @@ def _connect_section(shell, page):
             settings.set("active_game", game_ids[index])
 
     game_seg.changed.connect(on_game)
+    if ctrl is not None:
+        ctrl.game_changed.connect(
+            lambda game: game_seg.set_index(
+                game_ids.index(game.id) if game.id in game_ids else 0))
     col.addWidget(Field(pal, "当前游戏", game_seg, "账号库和导出跟着它"))
 
     # ---- 连接配置：选品牌会同时填好端口和地址（和 MAA 一样）

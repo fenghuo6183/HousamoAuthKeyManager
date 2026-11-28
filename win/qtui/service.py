@@ -217,8 +217,7 @@ class Service:
         if dev is None:
             raise ServiceError("现在没有在线设备")
         payload, key = self.vault.read_hak(path)
-        game_mod.backup_current(self.adb, dev.serial, self.vault, self.game,
-                                lambda m: self._note("导入", m))
+        self._backup_for_import(dev, "导入")
         target = game_mod.import_key(self.adb, dev.serial, key, self.game,
                                      lambda m: self._note("导入", m))
         return payload.get("name") or "导入的账号", target
@@ -288,8 +287,7 @@ class Service:
         entry = self.vault.get(entry_id)
         if not entry:
             raise ServiceError("账号不存在")
-        game_mod.backup_current(self.adb, dev.serial, self.vault, self.game,
-                                lambda m: self._note("还原", m))
+        self._backup_for_import(dev, "还原")
         target = game_mod.import_key(self.adb, dev.serial, self.vault.key_of(entry),
                                      self.game, lambda m: self._note("还原", m))
         return entry, target
@@ -336,6 +334,26 @@ class Service:
             self._auto_export(entry)
             self._prune()
         return entry, created
+
+    def _backup_for_import(self, dev, tag="导入"):
+        """Save the key the game holds right now; no backup means no import."""
+        try:
+            data, source = game_mod.extract(self.adb, dev.serial, self.game,
+                                            lambda m: self._note(tag, m))
+        except Exception as exc:
+            raise ServiceError(
+                "没能读到游戏里当前的 key，没法先做备份；为了避免覆盖现在登录的账号，"
+                "这次导入已取消。请先确认游戏已登录、设备连上了，再试一次。"
+            ) from exc
+        entry, created = self.vault.add(
+            name="导入前备份 " + time.strftime("%Y-%m-%d %H:%M"),
+            key=data, note="导入前自动备份", source=source, device=dev.serial,
+            kind="backup", game=self.game.id)
+        self._note(tag, "已把游戏里现在的 key 备份进账号库（%s）" % entry.get("name"))
+        if created:
+            self._auto_export(entry)
+            self._prune()
+        return entry
 
     def _auto_export(self, entry):
         """Mirror Android: drop a copy into the configured save folder."""

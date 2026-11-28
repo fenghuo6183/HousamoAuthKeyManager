@@ -120,6 +120,16 @@ def main():
 
     shell.show()
 
+    from qtui import dialogs
+
+    if not settings.get("agreed"):
+        if not dialogs.disclaimer_dialog(shell, shell.pal):
+            shell.hide()
+            application.quit()
+            return 0
+        settings.set("agreed", True)
+        settings.save()
+
     from app import applock
     from qtui import guard
     if applock.is_enabled(settings) and not guard.unlock(shell, settings, shell.pal):

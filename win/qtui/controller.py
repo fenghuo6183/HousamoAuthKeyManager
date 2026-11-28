@@ -30,6 +30,7 @@ class Controller(QObject):
     update_checked = Signal(str, bool)  # tag, newer?
     current_changed = Signal(str)      # digest of the key the game is using
     reconcile_ready = Signal(object)   # payload dict, or None when all clear
+    tip_requested = Signal()           # show the 'this key matters' reminder
     _job_done = Signal(object)         # (done, result, error)
 
     def __init__(self, settings=None, parent=None):
@@ -39,6 +40,7 @@ class Controller(QObject):
         self.busy = False
         self.latest_tag = ""
         self.latest_asset = None
+        self.latest_forced = False
         self._prefetched = ""
         self._prefetch_tag = ""
         self._notified_update = ""
@@ -49,6 +51,18 @@ class Controller(QObject):
         self._backup_timer.setInterval(60000)
         self._backup_timer.timeout.connect(self._backup_tick)
         self._backup_timer.start()
+
+    def _maybe_export_tip(self):
+        """First three exports remind the user to keep a copy somewhere safe."""
+        try:
+            shown = int(self.settings.get("export_tip_shown") or 0)
+        except (TypeError, ValueError):
+            shown = 0
+        if shown >= 3:
+            return
+        self.settings.set("export_tip_shown", shown + 1)
+        self.settings.save()
+        self.tip_requested.emit()
 
     # -- plumbing ------------------------------------------------------
     def log(self, tag, message):
@@ -274,6 +288,7 @@ class Controller(QObject):
                 self.state_changed.emit("ok", "备份完成", entry.get("name"))
                 if self.settings.get("notify_on_backup"):
                     self.notify("备份完成", "%s 已存进账号库" % (entry.get("name") or "AuthKey"))
+                self._maybe_export_tip()
             else:
                 self.log("备份", "这个 key 已经在账号库里了")
                 self.state_changed.emit("ok", "已连接", serial)
@@ -349,6 +364,7 @@ class Controller(QObject):
         def done(_payload):
             self.log("完成", "已导出到 %s" % path)
             self.state_changed.emit("ok", "导出完成", path)
+            self._maybe_export_tip()
 
         self._bg(lambda: self.service.export_entry(entry_id, path), done)
 
@@ -384,15 +400,17 @@ class Controller(QObject):
                 return None
             tag = release.get("tag_name") or release.get("name") or ""
             asset = updater.pick_asset(release)
-            return tag, updater.is_newer(tag, theme_mod.APP_VERSION), asset
+            return (tag, updater.is_newer(tag, theme_mod.APP_VERSION), asset,
+                    bool(updater.is_forced(release)))
 
         def done(payload):
             if payload is None:
                 self.log("更新", "没查到这个版本的更新信息")
                 return
-            tag, newer, asset = payload
+            tag, newer, asset, forced = payload
             self.latest_tag = tag
             self.latest_asset = asset
+            self.latest_forced = forced
             self.update_checked.emit(tag, bool(newer))
             if newer:
                 self.log("更新", "发现新版本 %s" % tag)
@@ -517,6 +535,7 @@ class Controller(QObject):
         def done(count):
             self.log("完成", "已打包导出 %d 条到 %s" % (count, path))
             self.state_changed.emit("ok", "打包导出完成", "%d 条" % count)
+            self._maybe_export_tip()
 
         self._bg(lambda: self.service.bulk_export(path, kind), done)
 

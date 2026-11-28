@@ -33,6 +33,8 @@ DEFAULTS = {
     "app_lock": {},
     # 前三次从游戏提取到 key 后的强提醒，读过几次记在这里
     "export_tip_shown": 0,
+    # 首次启动的免责声明是否已同意
+    "agreed": False,
     # 设备连接：记住上次用的设备、只看模拟器、启动时自动扫描、自定义端口
     "preferred_serial": "",
     "only_emulators": False,

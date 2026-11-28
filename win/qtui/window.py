@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import os
+import time
 
-from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QImage,
+                       QPainter, QPixmap)
 from PySide6.QtWidgets import (QApplication, QHBoxLayout, QLabel, QScrollArea,
                                QStackedWidget, QVBoxLayout, QWidget)
 
 from app import config, theme
+
+RELEASES_URL = "https://github.com/fenghuo6183/HousamoAuthKeyManager/releases"
 
 from . import base
 from .widgets import NavButton
@@ -203,9 +207,14 @@ class Shell(QWidget):
         self.hotkey = None
         self._quitting = False
         base.set_low_mode(bool(self.settings.get("low_mode")))
+        self._update_prompted = ""
         if live:
             from .controller import Controller
             self.controller = Controller(self.settings, self)
+            self.controller.update_checked.connect(self._on_update_checked)
+            self.controller.tip_requested.connect(self._show_export_tip)
+            if self.settings.get("auto_check_update"):
+                QTimer.singleShot(1500, self._auto_check_update)
         self.setWindowTitle(theme.APP_NAME)
         self.resize(1100, 900)
         self.setMinimumSize(980, 700)
@@ -232,6 +241,39 @@ class Shell(QWidget):
         self._cards = [self.rail]
         self.rail.page_requested.connect(self.show_page)
         self.page = "tasks"
+
+    def _auto_check_update(self):
+        """Auto check at most every six hours when the setting is on."""
+        ctrl = self.controller
+        if ctrl is None:
+            return
+        last = float(self.settings.get("last_update_check") or 0)
+        if time.time() - last < 6 * 3600:
+            return
+        self.settings.set("last_update_check", time.time())
+        ctrl.check_update()
+
+    def _show_export_tip(self):
+        from . import dialogs
+
+        dialogs.export_tip(self, self.pal)
+
+    def _on_update_checked(self, tag, newer):
+        """New version found: show the Android-style card once per release."""
+        if not newer or not tag or tag == self._update_prompted:
+            return
+        self._update_prompted = tag
+        forced = bool(getattr(self.controller, "latest_forced", False))
+
+        def show():
+            from . import dialogs
+            dialogs.update_prompt(
+                self, self.pal, tag, forced=forced,
+                on_install=self.controller.install_update,
+                on_web=lambda: QDesktopServices.openUrl(QUrl(RELEASES_URL)),
+            )
+
+        QTimer.singleShot(0, show)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -320,10 +362,8 @@ class Shell(QWidget):
         super().dragEnterEvent(event)
 
     def dropEvent(self, event):
-        from app.dnd import HAK_SUFFIXES
-
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
-        paths = [p for p in paths if p.lower().endswith(HAK_SUFFIXES)]
+        paths = [p for p in paths if p.lower().endswith(".hak")]
         if not paths:
             super().dropEvent(event)
             return
